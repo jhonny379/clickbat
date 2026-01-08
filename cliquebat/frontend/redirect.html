@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Redirecionando...</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            max-width: 400px;
+        }
+        
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #4facfe;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        p {
+            color: #666;
+            margin-bottom: 20px;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            text-decoration: none;
+            display: inline-block;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(79, 172, 254, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="spinner"></div>
+        <h1>Redirecionando...</h1>
+        <p>Você está sendo redirecionado para o destino do link.</p>
+        <p>Se o redirecionamento não funcionar, clique no botão abaixo:</p>
+        <a id="manualLink" href="#" class="btn">Ir para o site</a>
+    </div>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const linkId = urlParams.get('id');
+        
+        if (linkId) {
+            // Contabilizar o clique e redirecionar
+            fetch(`http://localhost:3000/api/links/${linkId}/redirect`)
+                .then(response => {
+                    if (response.ok) {
+                        return response.text();
+                    } else {
+                        throw new Error('Link não encontrado');
+                    }
+                })
+                .then(url => {
+                    // Redirecionar para a URL original
+                    window.location.href = url;
+                })
+                .catch(error => {
+                    console.error('Erro ao redirecionar:', error);
+                    document.querySelector('.container').innerHTML = `
+                        <div class="spinner"></div>
+                        <h1>Erro</h1>
+                        <p>Link não encontrado ou inválido.</p>
+                        <a href="index.html" class="btn">Voltar para a página inicial</a>
+                    `;
+                });
+        } else {
+            document.querySelector('.container').innerHTML = `
+                <div class="spinner"></div>
+                <h1>Erro</h1>
+                <p>ID do link não fornecido.</p>
+                <a href="index.html" class="btn">Voltar para a página inicial</a>
+            `;
+        }
+    </script>
+</body>
+</html>

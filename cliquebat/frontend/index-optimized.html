@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciador de Links Otimizado</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 Gerenciador de Links</h1>
+            <p>Crie links personalizados e acompanhe os cliques</p>
+        </header>
+
+        <div class="stats-section">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-number" id="totalLinks">0</div>
+                    <div class="stat-label">Total de Links</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="totalClicks">0</div>
+                    <div class="stat-label">Total de Cliques</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="avgClicks">0</div>
+                    <div class="stat-label">Média por Link</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Mais Clicado</div>
+                    <div class="stat-number" id="mostClicked" style="font-size: 1.2rem;">Nenhum</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <div class="card-header">
+                <h2>Adicionar Novo Link</h2>
+                <div class="header-actions">
+                    <input type="text" id="searchInput" placeholder="🔍 Buscar links..." class="search-input">
+                    <button class="btn btn-outline" onclick="linkTracker.exportData()">📥 Exportar</button>
+                    <label for="importFile" class="btn btn-outline">📤 Importar</label>
+                    <input type="file" id="importFile" accept=".json" style="display: none;" onchange="linkTracker.handleImport(this)">
+                </div>
+            </div>
+            <form id="linkForm">
+                <div class="form-group">
+                    <label for="linkName">Nome do Link:</label>
+                    <input type="text" id="linkName" required placeholder="Ex: Meu Site">
+                </div>
+                <div class="form-group">
+                    <label for="linkUrl">URL:</label>
+                    <input type="url" id="linkUrl" required placeholder="https://exemplo.com">
+                </div>
+                <button type="submit" class="btn btn-primary">Adicionar Link</button>
+            </form>
+        </div>
+
+        <div class="links-section">
+            <h2>Links Cadastrados</h2>
+            <div id="linksList" class="links-list">
+                <div class="empty-state">
+                    <div class="empty-icon">🔗</div>
+                    <p>Nenhum link cadastrado ainda</p>
+                    <p style="font-size: 0.9rem; margin-top: 8px;">Adicione seu primeiro link acima</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h2>Editar Link</h2>
+            <form id="editForm">
+                <div class="form-group">
+                    <label for="editName">Nome do Link:</label>
+                    <input type="text" id="editName" required>
+                </div>
+                <div class="form-group">
+                    <label for="editUrl">URL:</label>
+                    <input type="url" id="editUrl" required>
+                </div>
+                <div class="modal-buttons">
+                    <button type="submit" class="btn btn-primary">Salvar</button>
+                    <button type="button" class="btn btn-secondary" id="cancelEdit">Cancelar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+        class LinkTracker {
+            constructor() {
+                this.links = {};
+                this.currentEditId = null;
+                this.searchTerm = '';
+                this.init();
+            }
+
+            init() {
+                this.loadLinks();
+                this.setupEventListeners();
+                this.setupSearch();
+                this.updateStats();
+                this.renderLinks();
+            }
+
+            loadLinks() {
+                const saved = localStorage.getItem('trackedLinks');
+                if (saved) {
+                    try {
+                        this.links = JSON.parse(saved);
+                    } catch (e) {
+                        this.links = {};
+                    }
+                }
+            }
+
+            setupEventListeners() {
+                document.getElementById('linkForm').addEventListener('submit', (e) => this.handleAddLink(e));
+                document.getElementById('editForm').addEventListener('submit', (e) => this.handleEditLink(e));
+                document.getElementById('cancelEdit').addEventListener('click', () => this.closeEditModal());
+                document.querySelector('.close').addEventListener('click', () => this.closeEditModal());
+                
+                window.addEventListener('click', (event) => {
+                    if (event.target === document.getElementById('editModal')) {
+                        this.closeEditModal();
+                    }
+                });
+
+                // Atalhos de teclado
+                document.addEventListener('keydown', (e) => {
+                    if (e.ctrlKey && e.key === 'n') {
+                        e.preventDefault();
+                        document.getElementById('linkName').focus();
+                    }
+                    if (e.key === 'Escape') {
+                        this.closeEditModal();
+                    }
+                });
+            }
+
+            setupSearch() {
+                const searchInput = document.getElementById('searchInput');
+                if (searchInput) {
+                    searchInput.addEventListener('input', (e) => {
+                        this.searchTerm = e.target.value.toLowerCase();
+                        this.renderLinks();
+                    });
+                }
+            }
+
+            generateId() {
+                return Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
+            }
+
+            saveLinks() {
+                localStorage.setItem('trackedLinks', JSON.stringify(this.links));
+                this.updateStats();
+            }
+
+            updateStats() {
+                const linksArray = Object.values(this.links);
+                const totalLinks = linksArray.length;
+                const totalClicks = linksArray.reduce((sum, link) => sum + link.clicks, 0);
+                const avgClicks = totalLinks > 0 ? Math.round(totalClicks / totalLinks) : 0;
+                
+                // Encontrar o link mais clicado
+                const mostClicked = linksArray.reduce((max, link) => 
+                    link.clicks > max.clicks ? link : max, { clicks: 0, name: 'Nenhum' });
+
+                document.getElementById('totalLinks').textContent = totalLinks;
+                document.getElementById('totalClicks').textContent = totalClicks;
+                document.getElementById('avgClicks').textContent = avgClicks;
+                document.getElementById('mostClicked').textContent = mostClicked.name || 'Nenhum';
+            }
+
+            getFilteredLinks() {
+                let linksArray = Object.values(this.links);
+                
+                // Filtrar por termo de busca
+                if (this.searchTerm) {
+                    linksArray = linksArray.filter(link => 
+                        link.name.toLowerCase().includes(this.searchTerm) ||
+                        link.url.toLowerCase().includes(this.searchTerm)
+                    );
+                }
+                
+                // Ordenar por data de criação (mais recente primeiro)
+                linksArray.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+                
+                return linksArray;
+            }
+
+            getTimeAgo(dateString) {
+                const date = new Date(dateString);
+                const now = new Date();
+                const diffMs = now - date;
+                const diffMins = Math.floor(diffMs / 60000);
+                const diffHours = Math.floor(diffMs / 3600000);
+                const diffDays = Math.floor(diffMs / 86400000);
+                
+                if (diffMins < 1) return 'Agora';
+                if (diffMins < 60) return `${diffMins}m`;
+                if (diffHours < 24) return `${diffHours}h`;
+                if (diffDays < 7) return `${diffDays}d`;
+                
+                return date.toLocaleDateString('pt-BR');
+            }
+
+            renderLinks() {
+                const linksList = document.getElementById('linksList');
+                const linksArray = this.getFilteredLinks();
+                
+                if (linksArray.length === 0) {
+                    linksList.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-icon">🔗</div>
+                            <p>${this.searchTerm ? 'Nenhum link encontrado' : 'Nenhum link cadastrado ainda'}</p>
+                            <p style="font-size: 0.9rem; margin-top: 8px;">
+                                ${this.searchTerm ? 'Tente ajustar sua busca' : 'Adicione seu primeiro link acima'}
+                            </p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                linksList.innerHTML = linksArray.map(link => `
+                    <div class="link-item" data-id="${link.id}">
+                        <div class="link-info">
+                            <div class="link-name">${this.escapeHtml(link.name)}</div>
+                            <div class="link-url">
+                                <a href="${this.escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">
+                                    ${this.escapeHtml(link.url)}
+                                </a>
+                            </div>
+                            <div class="link-meta">
+                                <span class="click-badge" title="${link.clicks} cliques">
+                                    🔥 ${link.clicks}
+                                </span>
+                                <span>📅 ${new Date(link.createdAt).toLocaleDateString('pt-BR')}</span>
+                                <span>⏰ ${this.getTimeAgo(link.createdAt)}</span>
+                            </div>
+                        </div>
+                        <div class="link-actions">
+                            <button class="btn btn-success" onclick="linkTracker.copyLink('${link.id}')" title="Copiar URL">
+                                📋 Copiar
+                            </button>
+                            <button class="btn btn-secondary" onclick="linkTracker.editLink('${link.id}')" title="Editar">
+                                ✏️ Editar
+                            </button>
+                            <button class="btn btn-danger" onclick="linkTracker.deleteLink('${link.id}')" title="Excluir">
+                                🗑️ Excluir
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            handleAddLink(event) {
+                event.preventDefault();
+                
+                const name = document.getElementById('linkName').value.trim();
+                const url = document.getElementById('linkUrl').value.trim();
+                
+                if (!name || !url) {
+                    this.showToast('Por favor, preencha todos os campos', 'error');
+                    return;
+                }
+                
+                try {
+                    new URL(url);
+                } catch {
+                    this.showToast('Por favor, insira uma URL válida', 'error');
+                    return;
+                }
+                
+                // Verificar se o URL já existe (case-insensitive)
+                const urlExists = Object.values(this.links).some(link => 
+                    link.url.toLowerCase() === url.toLowerCase()
+                );
+                if (urlExists) {
+                    this.showToast('Este URL já foi adicionado', 'warning');
+                    return;
+                }
+                
+                const id = this.generateId();
+                const newLink = {
+                    id,
+                    name,
+                    url,
+                    clicks: 0,
+                    createdAt: new Date().toISOString()
+                };
+                
+                this.links[id] = newLink;
+                this.saveLinks();
+                
+                document.getElementById('linkForm').reset();
+                this.renderLinks();
+                this.showToast('Link adicionado com sucesso!', 'success');
+                
+                // Animação de entrada
+                setTimeout(() => {
+                    const newElement = document.querySelector(`[data-id="${id}"]`);
+                    if (newElement) {
+                        newElement.style.animation = 'slideIn 0.3s ease';
+                    }
+                }, 100);
+            }
+
+            editLink(id) {
+                const link = this.links[id];
+                if (link) {
+                    this.currentEditId = id;
+                    document.getElementById('editName').value = link.name;
+                    document.getElementById('editUrl').value = link.url;
+                    document.getElementById('editModal').style.display = 'block';
+                }
+            }
+
+            handleEditLink(event) {
+                event.preventDefault();
+                
+                const name = document.getElementById('editName').value.trim();
+                const url = document.getElementById('editUrl').value.trim();
+                
+                if (!name || !url) {
+                    this.showToast('Por favor, preencha todos os campos', 'error');
+                    return;
+                }
+                
+                try {
+                    new URL(url);
+                } catch {
+                    this.showToast('Por favor, insira uma URL válida', 'error');
+                    return;
+                }
+                
+                if (this.links[this.currentEditId]) {
+                    this.links[this.currentEditId].name = name;
+                    this.links[this.currentEditId].url = url;
+                    this.saveLinks();
+                    
+                    this.closeEditModal();
+                    this.renderLinks();
+                    this.showToast('Link atualizado com sucesso!', 'success');
+                }
+            }
+
+            deleteLink(id) {
+                if (!confirm('Tem certeza que deseja excluir este link?')) {
+                    return;
+                }
+                
+                const element = document.querySelector(`[data-id="${id}"]`);
+                if (element) {
+                    element.style.animation = 'slideOut 0.3s ease';
+                    setTimeout(() => {
+                        if (this.links[id]) {
+                            delete this.links[id];
+                            this.saveLinks();
+                            this.renderLinks();
+                            this.showToast('Link excluído com sucesso!', 'success');
+                        }
+                    }, 300);
+                }
+            }
+
+            copyLink(id) {
+                const link = this.links[id];
+                if (!link) {
+                    this.showToast('Link não encontrado', 'error');
+                    return;
+                }
+                
+                link.clicks += 1;
+                this.saveLinks();
+                this.renderLinks();
+                
+                this.copyToClipboard(link.url);
+                
+                // Efeito visual no botão
+                const button = event.target.closest('button');
+                if (button) {
+                    const originalText = button.innerHTML;
+                    button.innerHTML = '✅ Copiado!';
+                    button.style.background = '#48bb78';
+                    setTimeout(() => {
+                        button.innerHTML = originalText;
+                        button.style.background = '';
+                    }, 1500);
+                }
+            }
+
+            copyToClipboard(text) {
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).then(() => {
+                        this.showToast('URL copiada para a área de transferência!', 'success');
+                    }).catch(() => {
+                        this.fallbackCopyTextToClipboard(text);
+                    });
+                } else {
+                    this.fallbackCopyTextToClipboard(text);
+                }
+            }
+
+            fallbackCopyTextToClipboard(text) {
+                const textArea = document.createElement('textarea');
+                textArea.value = text;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-999999px';
+                textArea.style.top = '-999999px';
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                
+                try {
+                    document.execCommand('copy');
+                    this.showToast('URL copiada para a área de transferência!', 'success');
+                } catch (err) {
+                    console.error('Erro ao copiar texto:', err);
+                    this.showToast('Erro ao copiar URL', 'error');
+                }
+                
+                document.body.removeChild(textArea);
+            }
+
+            closeEditModal() {
+                document.getElementById('editModal').style.display = 'none';
+                this.currentEditId = null;
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            showToast(message, type = 'success') {
+                const toast = document.getElementById('toast');
+                toast.textContent = message;
+                toast.className = `toast ${type}`;
+                toast.classList.add('show');
+                
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                }, 3000);
+            }
+
+            exportData() {
+                const data = JSON.stringify(this.links, null, 2);
+                const blob = new Blob([data], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `link-tracker-backup-${new Date().toISOString().split('T')[0]}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                this.showToast('Dados exportados com sucesso!', 'success');
+            }
+
+            importData(input) {
+                const file = input.files[0];
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const importedData = JSON.parse(e.target.result);
+                        if (confirm('Isso substituirá todos os links existentes. Continuar?')) {
+                            this.links = importedData;
+                            this.saveLinks();
+                            this.renderLinks();
+                            this.showToast('Dados importados com sucesso!', 'success');
+                        }
+                    } catch (error) {
+                        this.showToast('Erro ao importar dados', 'error');
+                    }
+                };
+                reader.readAsText(file);
+            }
+
+            handleImport(input) {
+                this.importData(input);
+            }
+
+            scrollToTop() {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        // Inicializar o tracker
+        const linkTracker = new LinkTracker();
+    </script>
+</body>
+</html>
